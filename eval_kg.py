@@ -40,13 +40,42 @@ def load_fixture():
 
 def run() -> Tuple[float, list]:
     """Run the harness end-to-end. Returns (exact_match_rate, per_question_results)."""
-    # TODO: implement per the methodology.
-    # Steps:
-    #   1. Load the fixture.
-    #   2. For each question, POST /kg/query with {"question": q}.
-    #   3. If the response is 422 with UnsupportedQueryError, mark the question
-    #      "excluded" -- do not count it in the denominator.
-    #   4. Otherwise, read the returned cypher field, normalize both predicted
-    #      and gold via lib.cypher_normalizer.normalize_cypher, compare.
-    #   5. Aggregate exact-match rate = matched / (total - excluded).
-    raise NotImplementedError
+    fixture = load_fixture()
+    results = []
+    matches = 0
+    total_answered = 0
+
+    for item in fixture:
+            question = item["question"]
+            gold = item["gold_cypher"]
+            
+            is_match = False
+            
+            resp = httpx.post(f"{API_URL}/kg/query", json={"question": question})            
+            if resp.status_code == 422:
+                results.append({"question": question, "status": "excluded", "gold": gold})
+                continue
+            
+            if resp.status_code == 200:
+                total_answered += 1
+                pred = resp.json().get("cypher", "")
+                
+                norm_pred = normalize_cypher(pred)
+                norm_gold = normalize_cypher(gold)
+                
+                if not is_match:
+                 print(f"DEBUG: Mismatch detected! Normalized Pred: '{norm_pred}' | Normalized Gold: '{norm_gold}'")
+
+                is_match = (norm_pred == norm_gold)
+                if is_match:
+                    matches += 1
+                
+                results.append({"question": question, "status": "match" if is_match else "mismatch", 
+                                "pred": pred, "gold": gold, "pass": is_match})
+            
+            else:
+                total_answered += 1
+                results.append({"question": question, "status": "error", "gold": gold, "pass": False})
+
+    accuracy = matches / total_answered if total_answered > 0 else 0.0
+    return accuracy, results
