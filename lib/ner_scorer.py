@@ -17,9 +17,29 @@ def score_document(predictions: Sequence[dict], gold: Sequence[dict]) -> Tuple[i
     equal (string equality on both fields). Each gold entity matches at most
     one prediction; each prediction matches at most one gold entity.
     """
-    # TODO: implement per the methodology. Use string equality, not normalized
-    # comparison -- the M6 NER pipeline already trims entity text.
-    raise NotImplementedError
+    pred_set = [(p['entity_text'], p['entity_label']) for p in predictions]
+    gold_set = [(g['entity_text'], g['entity_label']) for g in gold]
+    
+    tp = 0
+    fp = 0
+    fn = 0
+    
+    matched_pred = [False] * len(pred_set)
+    matched_gold = [False] * len(gold_set)
+    
+    for i, g in enumerate(gold_set):
+        for j, p in enumerate(pred_set):
+            if not matched_pred[j] and g == p:
+                tp += 1
+                matched_gold[i] = True
+                matched_pred[j] = True
+                break
+    
+    fn = sum(1 for m in matched_gold if not m)
+    
+    fp = sum(1 for m in matched_pred if not m)
+    
+    return tp, fp, fn
 
 
 def compute_micro_f1(
@@ -34,5 +54,26 @@ def compute_micro_f1(
       - If TP + FN == 0, recall is 0.0.
       - If both numerators are 0, F1 is 0.0 (not NaN).
     """
-    # TODO: implement per the methodology.
-    raise NotImplementedError
+    total_tp = 0
+    total_fp = 0
+    total_fn = 0
+    
+    for doc_id in gold_by_doc:
+        preds = predictions_by_doc.get(doc_id, [])
+        golds = gold_by_doc[doc_id]
+        
+        tp, fp, fn = score_document(preds, golds)
+        
+        total_tp += tp
+        total_fp += fp
+        total_fn += fn
+    
+    precision = total_tp / (total_tp + total_fp) if (total_tp + total_fp) > 0 else 0.0
+    recall = total_tp / (total_tp + total_fn) if (total_tp + total_fn) > 0 else 0.0
+    
+    if (precision + recall) > 0:
+        f1 = 2 * (precision * recall) / (precision + recall)
+    else:
+        f1 = 0.0
+        
+    return precision, recall, f1

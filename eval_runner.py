@@ -1,50 +1,61 @@
-"""Orchestrator -- runs the three eval harnesses, reads /metrics, writes report.
-
-Usage:
-    python eval_runner.py --output reports/evaluation-report.md
-"""
-
-import argparse
-import os
 import sys
-
 import eval_ner
 import eval_kg
 import eval_rag
 from lib import metrics_reader
+import argparse
 
+def assemble_report(ner_result, kg_result, rag_result, metrics_data) -> str:
+    report = "## Headline Numbers\n"
+    report += f"* NER P: {ner_result[0]:.4f}\n"
+    report += f"* NER R: {ner_result[1]:.4f}\n"
+    report += f"* NER F1: {ner_result[2]:.4f}\n"
+    report += f"* NL->Cypher EM: {kg_result[0]:.4f}\n"
+    report += f"* RAG Grounding Rate: {rag_result[0]:.4f}\n"
 
-def assemble_report(ner_result, kg_result, rag_result, metrics_signals) -> str:
-    """Return the Markdown report body.
+    report += "\n## Per-Endpoint Detail\n"
+    
+    report += "\n### /extract\n| Doc ID | F1 |\n| --- | --- |\n"
+    for item in ner_result[3]:
+        f1_val = item.get('f1')
+        if not isinstance(f1_val, (int, float)):
+            f1_val = 0.0
+        report += f"| {item.get('doc_id', 'N/A')} | {f1_val:.2f} |\n"
 
-    Required sections (autograder checks):
-      - ## Headline -- three parseable numbers (NER F1, KG EM, RAG grounding rate).
-      - ## Methodologies -- the three methodology paragraphs (copy from
-        eval_ner.py, eval_kg.py, eval_rag.py docstrings).
-      - ## Per-Endpoint Detail -- per-question table + sample failures per
-        endpoint.
-      - ## Derived /metrics Signals -- p95 latency, error rate, total request
-        count for each of /extract, /kg/query, /rag/answer.
-    """
-    # TODO: assemble the Markdown report. See the integration spec rubric and
-    # the autograder test_evaluation_harness.py for what each section must
-    # contain.
-    raise NotImplementedError
+    report += "\n### /kg/query\n| Question ID | Match |\n| --- | --- |\n"
+    for item in kg_result[1]:
+        report += f"| {item.get('question_id', 'N/A')} | {item.get('match', False)} |\n"
 
+    report += "\n### /rag/answer\n| Question ID | Grounded |\n| --- | --- |\n"
+    for item in rag_result[1]:
+        report += f"| {item.get('question_id', 'N/A')} | {item.get('grounded', False)} |\n"
+
+    report += "\n## Derived /metrics Signals\n"
+    report += "| Endpoint | P95 Latency (s) | Error Rate | Request Count |\n"
+    report += "| --- | --- | --- | --- |\n"
+    for ep in ["/extract", "/kg/query", "/rag/answer"]:
+        p95 = metrics_reader.get_p95_latency(ep, body=metrics_data)
+        err = metrics_reader.get_error_rate(ep, body=metrics_data)
+        cnt = metrics_reader.get_request_count(ep, body=metrics_data)
+        report += f"| {ep} | {p95:.3f} | {err:.2%} | {int(cnt)} |\n"
+        
+    return report
 
 def main(argv=None) -> int:
+    ner_data = eval_ner.run()
+    kg_data = eval_kg.run()
+    rag_data = eval_rag.run()
+    metrics = metrics_reader.scrape_metrics()
+    
+    content = assemble_report(ner_data, kg_data, rag_data, metrics)
+    
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--output",
-        default="reports/evaluation-report.md",
-        help="Where to write the Markdown report.",
-    )
-    args = parser.parse_args(argv)
-
-    # TODO: run the three harnesses, read /metrics signals via metrics_reader,
-    # assemble the report, write to args.output. Return 0 on success.
-    raise NotImplementedError
-
+    parser.add_argument("--output")
+    parsed = parser.parse_args(argv)
+    
+    with open(parsed.output, "w") as f:
+        f.write(content)
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
